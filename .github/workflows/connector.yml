@@ -1,0 +1,101 @@
+name: Build and Release agy-connector
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'server/**'
+      - '.github/workflows/connector.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: ${{ matrix.asset }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            asset: agy-connector-linux-x86_64
+            pack: tar
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            asset: agy-connector-linux-aarch64
+            pack: tar
+          - runner: macos-latest
+            target: aarch64-apple-darwin
+            asset: agy-connector-macos-aarch64
+            pack: tar
+          - runner: macos-latest
+            target: x86_64-apple-darwin
+            asset: agy-connector-macos-x86_64
+            pack: tar
+          - runner: windows-latest
+            target: x86_64-pc-windows-msvc
+            asset: agy-connector-windows-x86_64
+            pack: zip
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Build agy-connector
+        working-directory: server
+        run: cargo build --release -p agy-connector --target ${{ matrix.target }}
+      - name: Package (tar.gz)
+        if: matrix.pack == 'tar'
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp "server/target/${{ matrix.target }}/release/agy-connector" dist/
+          tar -czf "${{ matrix.asset }}.tar.gz" -C dist agy-connector
+      - name: Package (zip)
+        if: matrix.pack == 'zip'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item "server/target/${{ matrix.target }}/release/agy-connector.exe" dist/
+          Compress-Archive -Path "dist/agy-connector.exe" -DestinationPath "${{ matrix.asset }}.zip"
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: |
+            ${{ matrix.asset }}.tar.gz
+            ${{ matrix.asset }}.zip
+          if-no-files-found: error
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Generate checksums
+        working-directory: dist
+        run: sha256sum * > checksums.txt && cat checksums.txt
+      - name: Generate Release Tag
+        id: tag
+        run: |
+          SHORT_SHA=${GITHUB_SHA::7}
+          echo "tag_name=connector-$(date +'%Y%m%d')-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+      - name: Create Release and Upload binaries
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tag.outputs.tag_name }}
+          name: "agy-connector (${{ steps.tag.outputs.tag_name }})"
+          generate_release_notes: true
+          files: |
+            dist/*
