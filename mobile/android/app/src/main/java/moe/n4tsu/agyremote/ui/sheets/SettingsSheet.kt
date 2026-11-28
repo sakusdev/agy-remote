@@ -225,7 +225,7 @@ private fun ComputerPage(vm: WorkspaceViewModel, onBack: () -> Unit, onDone: () 
     }
 }
 
-const val REPO_URL = "https://github.com/NarYuki/agy-remote"
+const val REPO_URL = "https://github.com/sakusdev/agy-remote"
 const val PRIVACY_URL = "https://n4t.su/agy/privacy"
 
 /** One entry of assets/licenses.json (tools/gen_licenses.py). */
