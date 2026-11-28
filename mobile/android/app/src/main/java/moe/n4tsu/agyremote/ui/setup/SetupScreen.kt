@@ -466,8 +466,8 @@ private fun DemoApproval(approved: Boolean) {
 
 private enum class HostPlatform(val label: String, val prompt: String, val install: String, val installed: String) {
     // One installer for macOS and Linux; it picks the right build for the machine.
-    UNIX("macOS / Linux", "$ ", "curl -fsSL https://n4t.su/agy/ | sh", "✓ agy-connector installed to ~/.local/bin"),
-    WINDOWS("Windows", "PS> ", "irm https://n4t.su/agy/ps | iex", "✓ agy-connector installed"),
+    UNIX("macOS / Linux", "$ ", "curl -fsSL https://sakus.org/agy | sh", "✓ agy-connector installed to ~/.local/bin"),
+    WINDOWS("Windows", "PS> ", "irm https://sakus.org/agy/ps | iex", "✓ agy-connector installed"),
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

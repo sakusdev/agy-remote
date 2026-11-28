@@ -59,6 +59,11 @@ class ConnectorClient(private val transport: P2PTransport, val ticket: String) {
 
     suspend fun setFolder(chatId: String, folder: String) = call("chat.set_folder", JSONObject().put("chatId", chatId).put("folder", folder)).map { }
 
+    /** `workspace.create`: the computer makes a new project folder with this name in its home folder. */
+    suspend fun createWorkspace(name: String) = decoded("workspace.create", JSONObject().put("name", name)) { o ->
+        o.optJSONObject("folder")?.let(Folder::from)
+    }
+
     suspend fun setOption(chatId: String?, option: String, value: String) =
         call("chat.set_option", JSONObject().put("chatId", chatId ?: JSONObject.NULL).put("option", option).put("value", value))
             .map { Options.from(it.optJSONObject("options")) }

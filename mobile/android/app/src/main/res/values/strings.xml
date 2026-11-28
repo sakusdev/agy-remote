@@ -7,6 +7,11 @@
     <string name="github" translatable="false">GitHub</string>
     <string name="open_on_github">Open on GitHub</string>
     <string name="source_code">Source Code</string>
+    <string name="new_project">New Project</string>
+    <string name="new_project_hint">A folder with this name is created in the computer\'s home folder.</string>
+    <string name="create">Create</string>
+    <string name="project_already_exists">A project with that name already exists on the computer.</string>
+    <string name="project_created">Project created.</string>
     <string name="privacy_policy">Privacy Policy</string>
     <string name="demo_badge">Demo</string>
     <string name="menu">Menu</string>

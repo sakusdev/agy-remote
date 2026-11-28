@@ -1,27 +1,23 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-only
-# Installs the latest agy-connector release into ~/.local/bin. No sudo needed.
+# Installs the latest agy-connector release of the sakusdev fork into ~/.local/bin. No sudo needed.
 #
-#   curl -fsSL https://n4t.su/agy/ | sh
-#   curl -fsSL https://n4t.su/agy/ | sh -s -- --service   # also run it in the background at login
+#   curl -fsSL https://sakus.org/agy | sh
+#   curl -fsSL https://sakus.org/agy | sh -s -- --service   # also run it in the background at login
 #
 # Options:
 #   --service        set up a per-user service (systemd --user on Linux, LaunchAgent on macOS)
 #   --dir <path>     install somewhere other than ~/.local/bin
-#   --version <tag>  install a specific release tag (e.g. connector-v0.2.0) instead of the latest
+#   --version <tag>  install a specific release tag (e.g. connector-20261128-abcdef0) instead of the latest
 # Environment: AGY_INSTALL_DIR, AGY_RELEASE_BASE (mirror of the release download folder),
 #   AGY_SCRIPTS_BASE (where to fetch install_service.sh from).
 #
-# The download is only installed if the release's manifest is signed by the release key below
-# (the one the connector's own updater trusts) and the binary matches the manifest. A mirror or a
-# changed release page can't make this script install anything else.
+# Fork note: this fork's releases are NOT signed (the upstream release key belongs to upstream),
+# so unlike the upstream installer this script verifies only the release's checksums.txt, which
+# catches a damaged or truncated download but proves nothing about who published the release.
 set -eu
 
-REPO="NarYuki/agy-remote"
-# Release signing key (Ed25519, public half): RELEASE_PUBLIC_KEY in server/agy-connector/src/update.rs,
-# here in the two spellings the tools below read.
-RELEASE_KEY_SSH="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINxqMoVdK458HJ2Yu6E9p3XnhHG74DZP6+W/8C/nW6fQ"
-RELEASE_KEY_PEM="MCowBQYDK2VwAyEA3GoyhV0rjnwcnZi7oT2ndeeEcbvgNk/r5b/wL+dbp9A="
+REPO="sakusdev/agy-remote"
 RAW="${AGY_SCRIPTS_BASE:-https://raw.githubusercontent.com/$REPO/main/server/scripts}"
 dir="${AGY_INSTALL_DIR:-$HOME/.local/bin}"
 tag=""
@@ -36,25 +32,41 @@ while [ $# -gt 0 ]; do
     --dir) [ $# -ge 2 ] || die "--dir needs a path"; dir="$2"; shift ;;
     --version) [ $# -ge 2 ] || die "--version needs a tag"; tag="$2"; shift ;;
     -h|--help)
-      say "usage: curl -fsSL https://n4t.su/agy/ | sh -s -- [--service] [--dir PATH] [--version TAG]"
+      say "usage: curl -fsSL https://sakus.org/agy | sh -s -- [--service] [--dir PATH] [--version TAG]"
       exit 0 ;;
     *) die "unknown option: $1" ;;
   esac
   shift
 done
 
+if command -v curl >/dev/null 2>&1; then
+  get() { curl -fsSL --retry 3 -o "$2" "$1"; }
+  get_stdout() { curl -fsSL --retry 3 "$1"; }
+elif command -v wget >/dev/null 2>&1; then
+  get() { wget -q -O "$2" "$1"; }
+  get_stdout() { wget -q -O - "$1"; }
+else
+  die "need curl or wget"
+fi
+
+# Releases in this repo mix Android APKs and connector builds; "latest" overall may be an
+# Android release, so resolve the newest connector-* tag through the GitHub API.
 if [ -n "${AGY_RELEASE_BASE:-}" ]; then
   base="$AGY_RELEASE_BASE"
 elif [ -n "$tag" ]; then
   base="https://github.com/$REPO/releases/download/$tag"
 else
-  base="https://github.com/$REPO/releases/latest/download"
+  tag="$(get_stdout "https://api.github.com/repos/$REPO/releases?per_page=20" \
+    | sed -n 's/.*"tag_name": *"\(connector-[^"]*\)".*/\1/p' | head -n 1)"
+  [ -n "$tag" ] || die "no connector release found in $REPO"
+  base="https://github.com/$REPO/releases/download/$tag"
+  say "Latest connector release: $tag"
 fi
 
 case "$(uname -s)" in
   Linux) os=linux ;;
   Darwin) os=macos ;;
-  *) die "unsupported OS $(uname -s); agy-connector runs on Linux and macOS" ;;
+  *) die "unsupported OS $(uname -s); agy-connector runs on Linux and macOS (Windows: https://sakus.org/agy/ps)" ;;
 esac
 case "$(uname -m)" in
   x86_64|amd64) arch=x86_64 ;;
@@ -66,14 +78,6 @@ if [ "$os" = macos ] && [ "$arch" = x86_64 ] && [ "$(sysctl -n sysctl.proc_trans
   arch=aarch64
 fi
 asset="agy-connector-$os-$arch.tar.gz"
-
-if command -v curl >/dev/null 2>&1; then
-  get() { curl -fsSL --retry 3 -o "$2" "$1"; }
-elif command -v wget >/dev/null 2>&1; then
-  get() { wget -q -O "$2" "$1"; }
-else
-  die "need curl or wget"
-fi
 
 if command -v sha256sum >/dev/null 2>&1; then
   digest() { sha256sum "$1" | cut -d' ' -f1; }
@@ -98,56 +102,10 @@ have="$(digest "$work/$asset")"
 [ "$have" = "$want" ] || die "checksum mismatch for $asset (expected $want, got $have)"
 say "Checksum OK"
 
-# checksums.txt comes from the same place as the download, so it only catches a damaged file.
-# What decides is the signed manifest: its signature is checked with the key in this script, and
-# the unpacked binary must be the one it lists for this platform.
-get "$base/manifest.json" "$work/manifest.json" || die "download failed: $base/manifest.json"
-
-# OpenSSL 3 or newer checks the raw signature (manifest.json.sig). LibreSSL (a stock Mac) and
-# OpenSSL 1.x can't, so there ssh-keygen checks the same key's OpenSSH signature (manifest.json.sshsig).
-openssl_verifies() {
-  command -v openssl >/dev/null 2>&1 || return 1
-  case "$(openssl version 2>/dev/null)" in
-    "OpenSSL "[3-9]*|"OpenSSL "[1-9][0-9]*) ;;
-    *) return 1 ;;
-  esac
-  printf -- '-----BEGIN PUBLIC KEY-----\n%s\n-----END PUBLIC KEY-----\n' "$RELEASE_KEY_PEM" > "$work/release.pem"
-  openssl pkey -pubin -in "$work/release.pem" -noout >/dev/null 2>&1
-}
-
-if openssl_verifies; then
-  get "$base/manifest.json.sig" "$work/manifest.json.sig" || die "download failed: $base/manifest.json.sig"
-  openssl base64 -d -A -in "$work/manifest.json.sig" -out "$work/manifest.sig.bin" 2>/dev/null \
-    || die "manifest.json.sig is not a signature"
-  openssl pkeyutl -verify -pubin -inkey "$work/release.pem" -rawin \
-    -in "$work/manifest.json" -sigfile "$work/manifest.sig.bin" >/dev/null 2>&1 \
-    || die "the release manifest is not signed by the agy-connector release key; nothing was installed"
-elif command -v ssh-keygen >/dev/null 2>&1; then
-  get "$base/manifest.json.sshsig" "$work/manifest.json.sshsig" || die "download failed: $base/manifest.json.sshsig"
-  printf 'agy-release %s\n' "$RELEASE_KEY_SSH" > "$work/allowed_signers"
-  ssh-keygen -Y verify -f "$work/allowed_signers" -I agy-release -n agy-release \
-    -s "$work/manifest.json.sshsig" < "$work/manifest.json" >/dev/null 2>&1 \
-    || die "the release manifest is not signed by the agy-connector release key; nothing was installed"
-else
-  die "need OpenSSL 3 or ssh-keygen to check the release signature"
-fi
-
-# Unpacked only now that the manifest is known to be genuine, and into a folder of its own: an
-# archive can hold links, and a link named like a file this script writes later would send that
-# download to wherever the link points.
 mkdir "$work/unpacked"
 tar -xzf "$work/$asset" -C "$work/unpacked" || die "could not unpack $asset"
 bin="$work/unpacked/agy-connector"
 [ -f "$bin" ] && [ ! -L "$bin" ] || die "$asset does not contain agy-connector"
-
-# The manifest names platforms as <arch>-<os>, and lists the bare binary (what the tarball holds).
-signed="$(tr -d '\n\r' < "$work/manifest.json" \
-  | sed -n "s/.*\"$arch-$os\"[[:space:]]*:[[:space:]]*{[^}]*\"sha256\"[[:space:]]*:[[:space:]]*\"\([0-9a-fA-F]\{64\}\)\".*/\1/p" \
-  | tr 'A-F' 'a-f')"
-[ -n "$signed" ] || die "the signed manifest has no entry for $arch-$os"
-have="$(digest "$bin")"
-[ "$have" = "$signed" ] || die "agy-connector does not match the signed manifest (expected $signed, got $have); nothing was installed"
-say "Signature OK"
 
 mkdir -p "$dir"
 # Stage next to the target and rename, so a running connector keeps its old file intact.
@@ -171,5 +129,5 @@ if [ "$service" = 1 ]; then
 else
   say ""
   say "Next: run 'agy-connector pair' and scan the QR code with the AGY Remote app."
-  say "To keep it running in the background: curl -fsSL https://n4t.su/agy/ | sh -s -- --service"
+  say "To keep it running in the background: curl -fsSL https://sakus.org/agy | sh -s -- --service"
 fi

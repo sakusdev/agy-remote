@@ -1,6 +1,7 @@
 package moe.n4tsu.agyremote.ui.sheets
 
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CellTower
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Code
@@ -620,12 +621,52 @@ private fun SearchLine(icon: ImageVector, title: String, detail: String, mono: B
 
 // MARK: - Folder picker for CLI chats
 
+/** "New project" name prompt: the computer creates the folder (`workspace.create`). */
+@Composable
+fun CreateProjectDialog(onDismiss: () -> Unit, onCreate: (String) -> Unit) {
+    val c = LocalAppColors.current
+    var name by remember { mutableStateOf("") }
+    val valid = name.trim().isNotEmpty()
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = SheetColors.background,
+        title = { Text(stringResource(R.string.new_project), color = c.onSurface) },
+        text = {
+            Column {
+                BasicTextField(name, { name = it }, singleLine = true,
+                    textStyle = AppType.sans(16f, color = c.onSurface), cursorBrush = SolidColor(c.primary),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(autoCorrectEnabled = false, imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { if (valid) onCreate(name.trim()) }),
+                    modifier = Modifier.fillMaxWidth())
+                Text(stringResource(R.string.new_project_hint), style = AppType.sans(13f, color = c.onSurfaceVariant), modifier = Modifier.padding(top = 10.dp))
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton({ onCreate(name.trim()) }, enabled = valid) {
+                Text(stringResource(R.string.create), color = c.primary, fontWeight = FontWeight.SemiBold)
+            }
+        },
+        dismissButton = { androidx.compose.material3.TextButton(onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
 @Composable
 fun FolderPickerSheet(vm: WorkspaceViewModel, onDismiss: () -> Unit, onPick: (String) -> Unit) {
     val c = LocalAppColors.current
+    var creating by remember { mutableStateOf(false) }
+    if (creating) {
+        CreateProjectDialog(onDismiss = { creating = false }) { name ->
+            creating = false
+            vm.createProject(name) { folder -> onPick(folder.path) }
+        }
+    }
     AppSheet(onDismiss) {
         SheetBar(stringResource(R.string.choose_a_folder), onClose = onDismiss)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 24.dp).navigationBarsPadding()) {
+            Group(listOf({
+                SheetRow(stringResource(R.string.new_project), Icons.Outlined.Add, titleColor = c.primary, onClick = { creating = true })
+            }))
+            Spacer(Modifier.height(16.dp))
             Group(vm.folders.distinctBy { it.path }.map { f ->
                 {
                     Column(Modifier.fillMaxWidth().plainClickable { onPick(f.path) }.padding(horizontal = 20.dp, vertical = 11.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {

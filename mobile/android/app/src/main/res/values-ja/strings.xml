@@ -3,6 +3,11 @@
 <resources>
     <string name="open_on_github">GitHubで開く</string>
     <string name="source_code">ソースコード</string>
+    <string name="new_project">新規プロジェクト</string>
+    <string name="new_project_hint">コンピュータのホームフォルダ内に、この名前のフォルダが作成されます。</string>
+    <string name="create">作成</string>
+    <string name="project_already_exists">その名前のプロジェクトはコンピュータ上にすでに存在します。</string>
+    <string name="project_created">プロジェクトを作成しました。</string>
     <string name="privacy_policy">プライバシーポリシー</string>
     <string name="demo_badge">デモ</string>
     <string name="menu">メニュー</string>

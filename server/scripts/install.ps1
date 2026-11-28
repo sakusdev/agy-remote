@@ -1,23 +1,33 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-# Installs the latest agy-connector release for Windows into %LOCALAPPDATA%\Programs\agy-connector.
+# Installs the latest agy-connector release of the sakusdev fork for Windows into
+# %LOCALAPPDATA%\Programs\agy-connector.
 #
-#   irm https://raw.githubusercontent.com/NarYuki/agy-remote/main/server/scripts/install.ps1 | iex
+#   irm https://sakus.org/agy/ps | iex
 #
 # Options (when run as a file): -Service (start at login via a Scheduled Task), -Dir <path>, -Version <tag>
 # Environment: AGY_INSTALL_DIR, AGY_RELEASE_BASE.
+#
+# Fork note: this fork's releases are NOT signed (the upstream release key belongs to upstream),
+# so unlike the upstream installer this script verifies only the release's checksums.txt, which
+# catches a damaged or truncated download but proves nothing about who published the release.
 param(
     [switch]$Service,
     [string]$Dir = $(if ($env:AGY_INSTALL_DIR) { $env:AGY_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'Programs\agy-connector' }),
     [string]$Version = ''
 )
 $ErrorActionPreference = 'Stop'
-$repo = 'NarYuki/agy-remote'
-# Release signing key (Ed25519, public half), same as RELEASE_KEY_SSH in install.sh.
-$releaseKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINxqMoVdK458HJ2Yu6E9p3XnhHG74DZP6+W/8C/nW6fQ'
+$repo = 'sakusdev/agy-remote'
 
 if ($env:AGY_RELEASE_BASE) { $base = $env:AGY_RELEASE_BASE }
 elseif ($Version) { $base = "https://github.com/$repo/releases/download/$Version" }
-else { $base = "https://github.com/$repo/releases/latest/download" }
+else {
+    # Releases in this repo mix Android APKs and connector builds; resolve the newest connector-* tag.
+    $releases = Invoke-RestMethod "https://api.github.com/repos/$repo/releases?per_page=20"
+    $tag = ($releases | Where-Object { $_.tag_name -like 'connector-*' } | Select-Object -First 1).tag_name
+    if (-not $tag) { throw "no connector release found in $repo" }
+    Write-Host "Latest connector release: $tag"
+    $base = "https://github.com/$repo/releases/download/$tag"
+}
 
 $arch = switch ($env:PROCESSOR_ARCHITECTURE) { 'AMD64' { 'x86_64' } 'ARM64' { 'aarch64' } default { throw "unsupported CPU $env:PROCESSOR_ARCHITECTURE" } }
 $asset = "agy-connector-windows-$arch.zip"
@@ -37,24 +47,6 @@ try {
     Expand-Archive "$work\$asset" -DestinationPath "$work\x" -Force
     if (-not (Test-Path "$work\x\agy-connector.exe")) { throw "$asset does not contain agy-connector.exe" }
 
-    # checksums.txt comes from the same place as the download, so it only catches a damaged file.
-    # What decides is the signed manifest: its OpenSSH signature is checked against the release key
-    # (RELEASE_PUBLIC_KEY in server/agy-connector/src/update.rs) and the exe must be the one it lists.
-    $sshKeygen = Join-Path $env:WINDIR 'System32\OpenSSH\ssh-keygen.exe'
-    if (-not (Test-Path $sshKeygen)) { $sshKeygen = (Get-Command ssh-keygen -ErrorAction SilentlyContinue).Source }
-    if (-not $sshKeygen) { throw 'need ssh-keygen (Windows OpenSSH Client) to check the release signature' }
-    Invoke-WebRequest "$base/manifest.json" -OutFile "$work\manifest.json" -UseBasicParsing
-    Invoke-WebRequest "$base/manifest.json.sshsig" -OutFile "$work\manifest.json.sshsig" -UseBasicParsing
-    [IO.File]::WriteAllText("$work\allowed_signers", "agy-release $releaseKey`n")
-    $verify = Start-Process -FilePath $sshKeygen -NoNewWindow -Wait -PassThru `
-        -RedirectStandardInput "$work\manifest.json" -RedirectStandardOutput "$work\verify.out" -RedirectStandardError "$work\verify.err" `
-        -ArgumentList @('-Y', 'verify', '-f', "`"$work\allowed_signers`"", '-I', 'agy-release', '-n', 'agy-release', '-s', "`"$work\manifest.json.sshsig`"")
-    if ($verify.ExitCode -ne 0) { throw 'the release manifest is not signed by the agy-connector release key; nothing was installed' }
-    $signed = (Get-Content -Raw "$work\manifest.json" | ConvertFrom-Json).assets."$arch-windows".sha256
-    if (-not $signed) { throw "the signed manifest has no entry for $arch-windows" }
-    $exeHash = (Get-FileHash "$work\x\agy-connector.exe" -Algorithm SHA256).Hash.ToLower()
-    if ($exeHash -ne $signed.ToLower()) { throw "agy-connector.exe does not match the signed manifest (expected $signed, got $exeHash); nothing was installed" }
-    Write-Host 'Signature OK'
     New-Item -ItemType Directory -Force $Dir | Out-Null
     $exe = Join-Path $Dir 'agy-connector.exe'
     # A running connector keeps its file: move it aside, then put the new one in place.

@@ -1148,6 +1148,35 @@ class WorkspaceViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Creates a new project on the selected computer (`workspace.create`): the connector makes
+     * the folder in its home folder and registers it, then the folder list is re-read and
+     * [onCreated] gets the new folder (the caller starts a chat in it).
+     */
+    fun createProject(name: String, onCreated: (Folder) -> Unit) {
+        val d = selectedDevice ?: return
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            when (val r = client(d).createWorkspace(trimmed)) {
+                is Result.Ok -> {
+                    val created = r.value
+                    sync(d.id, full = true)
+                    if (created != null) onCreated(created.copy(host = d.id))
+                    else folders.firstOrNull { it.name == trimmed && it.host == d.id }?.let(onCreated)
+                        ?: toast(Texts.get(ctx, "project_created", "Project created."))
+                }
+                is Result.Err -> when {
+                    r.error.code == "already_exists" ->
+                        toast(Texts.get(ctx, "project_already_exists", "A project with that name already exists on the computer."))
+                    r.error.message.contains("unknown method") ->
+                        toast(Texts.updateConnector(ctx, d.name))
+                    else -> toastError(r.error)
+                }
+            }
+        }
+    }
+
     fun startNewChat(folder: Folder?) {
         Haptics.light(ctx)
         if (folder != null) {

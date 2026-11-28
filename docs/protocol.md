@@ -19,7 +19,7 @@ or `turn.failed`.
   `message` is English for logs; the app shows its own text based on `code`.
 - Error codes: `bad_request`, `not_found`, `folder_required`, `open_in_cli`, `busy`,
   `agy_unavailable`, `not_allowed`, `not_paired`, `not_text`, `pair_pending`, `pairing_closed`,
-  `internal`.
+  `already_exists`, `internal`.
 - `auth_token` is the phone's own token, issued by `pair.confirm`. A request is served only if
   the phone's P2P endpoint id is on the computer's list of paired phones and the token is that
   phone's (`not_paired` otherwise). Until a phone is paired, its requests are limited to 64 KiB and
@@ -119,6 +119,15 @@ been assigned with `chat.set_folder`. `running` means a turn started from the ap
   "command": "…" | null, "path": "…" | null, "before": "…" | null, "after": "…" | null,
   "choices": [ { "id": "…", "label": "…", "effect": "allow_once" | "allow_always" | "deny_once" | "deny_always" } ] }
 ```
+
+### `workspace.create`
+`{ "name": "my-project" }`. Creates a new project folder with that name directly in the
+computer's home folder, registers it as a workspace (the same registration
+`agy-connector add-workspace` writes), and returns `{ "ok": true, "folder": { "path": "…",
+"name": "…", "kind": … } }`. The name must be a single folder name: no path separators, no
+leading dot, at most 64 characters. A folder that already exists is never handed over —
+`already_exists` — because registering an existing folder stays a deliberate act on the
+computer (`add-workspace`); this method only ever creates a new, empty folder.
 
 ### `chat.set_folder`
 `{ "chatId": "…", "folder": "/path" }`. Records which folder a chat without one works in. The folder

@@ -745,6 +745,17 @@ pub fn scratch_workspace() -> PathBuf {
     dir
 }
 
+/// A name a phone may give a new project (`workspace.create`): exactly one folder name — no
+/// path separators, no drive or ADS colon, no leading dot (so no `.ssh`-style names), no
+/// control characters, at most 64 characters.
+fn valid_project_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.chars().count() <= 64
+        && !name.starts_with('.')
+        && !name.ends_with([' ', '.'])
+        && !name.chars().any(|c| matches!(c, '/' | '\\' | ':' | '\0') || c.is_control())
+}
+
 /// The home folder, `/`, or a folder above home: too much to offer for a chat just because agy
 /// once ran there (`files.search` and attachments would reach every file the user has). Such a
 /// folder is offered only if it was added on purpose with `agy-connector add-workspace`.
@@ -1253,6 +1264,7 @@ impl Bridge {
             "chats.list" => self.chats_list().await,
             "chat.open" => self.chat_open(params).await,
             "chat.set_folder" => self.set_folder(params).await,
+            "workspace.create" => self.workspace_create(params).await,
             "chat.set_option" => self.set_option(params).await,
             "turn.stop" => self.turn_stop(params).await,
             "approval.answer" => self.answer(params).await,
@@ -1802,6 +1814,51 @@ impl Bridge {
             "options": self.chat_options(&st, &chat, &read.current),
             "messages": read.conv.messages_json(),
         }))
+    }
+
+    /// `workspace.create`: makes a brand-new project folder for a paired phone and registers it
+    /// as a workspace (the same registration `agy-connector add-workspace` writes). Deliberately
+    /// narrow, so a lost phone gains little: the name is a single folder name, the folder is
+    /// created directly in the home folder, and it must not exist yet — an existing folder is
+    /// never handed over this way (registering one stays a deliberate act on the computer).
+    async fn workspace_create(&self, params: &Value) -> Outcome<Value> {
+        let raw = text_param(params, "name").ok_or_else(|| bad("name missing"))?;
+        let name = raw.trim();
+        if !valid_project_name(name) {
+            return Err(bad("invalid project name"));
+        }
+        let home = crate::home_dir().ok_or_else(|| BridgeError::new("internal", "no home folder on this computer"))?;
+        let dir = home.join(name);
+        if fs::symlink_metadata(&dir).is_ok() {
+            return Err(BridgeError::new("already_exists", "a folder with that name already exists"));
+        }
+        fs::create_dir(&dir).map_err(|e| BridgeError::new("internal", format!("could not create the folder: {e}")))?;
+        let full = fs::canonicalize(&dir).unwrap_or_else(|_| dir.clone());
+        // Defence in depth: the created folder must sit directly in the home folder.
+        if let (Ok(h), Some(p)) = (fs::canonicalize(&home), full.parent()) {
+            if p != h {
+                let _ = fs::remove_dir(&full);
+                return Err(bad("invalid project name"));
+            }
+        }
+        let text = full.to_string_lossy().to_string();
+        let mut cfg: Value = load_json(&self.data_dir.join("config.json"));
+        if !cfg.is_object() {
+            cfg = json!({});
+        }
+        {
+            let obj = cfg.as_object_mut().expect("object checked above");
+            let list = obj.entry("workspaces").or_insert_with(|| json!([]));
+            if !list.is_array() {
+                *list = json!([]);
+            }
+            let arr = list.as_array_mut().expect("array checked above");
+            if !arr.iter().any(|w| w.as_str() == Some(text.as_str())) {
+                arr.push(json!(text.clone()));
+            }
+        }
+        store_json(&self.data_dir.join("config.json"), &cfg);
+        Ok(json!({ "folder": { "path": text, "name": name, "kind": folder_kind(&full) } }))
     }
 
     async fn set_folder(&self, params: &Value) -> Outcome<Value> {
@@ -2817,6 +2874,22 @@ mod tests {
         assert_eq!(limits[1]["window"], "five_hours");
         assert!(limits[1]["resets"].is_null());
         assert_eq!(credits, Some(12.5));
+    }
+
+    #[test]
+    fn project_names_are_single_folder_names() {
+        assert!(valid_project_name("my-app"));
+        assert!(valid_project_name("新しいプロジェクト"));
+        assert!(valid_project_name("a b_c.d"));
+        assert!(!valid_project_name(""));
+        assert!(!valid_project_name(".."));
+        assert!(!valid_project_name(".ssh"));
+        assert!(!valid_project_name("a/b"));
+        assert!(!valid_project_name("a\\b"));
+        assert!(!valid_project_name("C:foo"));
+        assert!(!valid_project_name("trailing "));
+        assert!(!valid_project_name("trailing."));
+        assert!(!valid_project_name(&"x".repeat(65)));
     }
 
     #[test]

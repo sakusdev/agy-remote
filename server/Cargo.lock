@@ -39,7 +39,7 @@ dependencies = [
 
 [[package]]
 name = "agy-connector"
-version = "0.2.7"
+version = "0.2.8"
 dependencies = [
  "agy-p2p-common",
  "blake3",

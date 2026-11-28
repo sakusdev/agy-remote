@@ -190,6 +190,7 @@ fun Sidebar(
 ) {
     val c = LocalAppColors.current
     var searching by rememberSaveable { mutableStateOf(false) }
+    var creatingProject by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     val q = query.trim()
     val flatMode = !vm.groupByFolder && q.isEmpty()
@@ -210,6 +211,13 @@ fun Sidebar(
         onClose()
     }
     fun open(chat: ChatSummary) { vm.openChat(chat.id); onClose() }
+
+    if (creatingProject) {
+        moe.n4tsu.agyremote.ui.sheets.CreateProjectDialog(onDismiss = { creatingProject = false }) { name ->
+            creatingProject = false
+            vm.createProject(name) { folder -> newChat(folder) }
+        }
+    }
 
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     LaunchedEffect(vm.sidebarRevealTick) {
@@ -284,6 +292,12 @@ fun Sidebar(
                             Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(20.dp).rotate(turn), tint = c.onSurfaceVariant)
                         }
                     }
+                }
+            }
+            if (q.isEmpty()) item(key = "newproject") {
+                DrawerRow(highlighted = false, onClick = { creatingProject = true }) {
+                    Box(Modifier.width(24.dp), contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Add, null, Modifier.size(19.dp), tint = c.primary) }
+                    Text(stringResource(R.string.new_project), style = AppType.sidebarItem.copy(color = c.primary), modifier = Modifier.padding(start = 14.dp).weight(1f))
                 }
             }
             val folders = vm.folders

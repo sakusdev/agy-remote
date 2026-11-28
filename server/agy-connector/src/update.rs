@@ -29,7 +29,11 @@ pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 pub const MIN_APP_VERSION: &str = "1.1";
 
 /// Where releases are published (the newest GitHub Release, which carries the signed manifest).
-const MANIFEST_URL: &str = "https://github.com/NarYuki/agy-remote/releases/latest/download/manifest.json";
+// Fork build: releases of this fork carry no signed manifest, so the check finds nothing to
+// install (a 404 is treated as "no update"). It must NOT point at the upstream repo: upstream
+// is newer, and auto-update would silently replace this fork's connector (and its
+// `workspace.create`) with the upstream build.
+const MANIFEST_URL: &str = "https://github.com/sakusdev/agy-remote/releases/latest/download/manifest.json";
 /// Release signing key (public half). The private half signs releases (`agy-release sign`, a
 /// maintainer tool that is not part of this program) and never ships.
 const RELEASE_PUBLIC_KEY: &str = "dc6a32855d2b8e7c1c9d98bba13da775e78471bbe0364febe5bff02fe75ba7d0";
