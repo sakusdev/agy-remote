@@ -1,5 +1,6 @@
 # AGY Remote
 
+<p size="30px">AGPLv3の条件を満たすために上流リポジトリに遷移するリンクをこのフォークに変更しています</p>
 Control the agy CLI (Google Antigravity) on your computer from your iPhone, Apple Watch or Android
 phone, peer to peer. Chats, approvals (Allow / Deny from the notification), file attachments and
 usage all go straight between the phone and the computer over an end-to-end encrypted iroh QUIC
