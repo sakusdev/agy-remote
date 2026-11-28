@@ -6,6 +6,8 @@ on:
       - main
     paths:
       - 'mobile/android/**'
+      - 'server/**'
+      - '.github/workflows/main.yml'
   workflow_dispatch:
 
 permissions:
@@ -30,11 +32,41 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Set up Rust (Android targets)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+
+      - name: Set up Android NDK
+        id: setup-ndk
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r27
+          add-to-path: false
+
+      # Without this the APK builds but ships no libagy_p2p_jni.so, and the app
+      # can only show "P2P library not built" — every connection fails.
+      - name: Build native P2P library
+        working-directory: mobile/android
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: |
+          bash native/build-rust.sh
+          test -f app/src/main/jniLibs/arm64-v8a/libagy_p2p_jni.so
+          test -f app/src/main/jniLibs/x86_64/libagy_p2p_jni.so
+
       - name: Build Android APK
         working-directory: mobile/android
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug
+
+      - name: Verify APK contains the P2P library
+        run: |
+          APK=$(ls mobile/android/app/build/outputs/apk/debug/*.apk | head -1)
+          echo "Checking $APK"
+          unzip -l "$APK" | grep -E 'lib/(arm64-v8a|x86_64)/libagy_p2p_jni\.so'
+          unzip -l "$APK" | grep -q 'lib/arm64-v8a/libagy_p2p_jni.so'
 
       # 実機インストール用に署名する場合（Secrets登録後にコメント解除）
       # - name: Sign APK
